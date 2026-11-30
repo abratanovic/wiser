@@ -111,11 +111,18 @@ def parse_range(args):
     return d, d
 
 
-def selections(tok):
-    raw = call("/user/filters", tok).get("groupFilters") or "{}"
-    stored = json.loads(raw)
+def filters(tok):
+    """(selections, skipped slot keys) saved on the account."""
+    stored = json.loads(call("/user/filters", tok).get("groupFilters") or "{}")
     # v2 is the only shape that holds Wise selections; anything older is a dead group filter.
-    return stored.get("selections", []) if stored.get("v") == 2 else []
+    if stored.get("v") != 2:
+        return [], set()
+    return stored.get("selections", []), set(stored.get("skipped") or [])
+
+
+def skip_key(s):
+    """Weekly slot id; must match skipKey() in frontend/src/lib/wiseApi.ts (weekday 0 = Sunday)."""
+    return f"{s['subjectKey']}|{s['type']}|{date.fromisoformat(s['startAt'][:10]).isoweekday() % 7}|{s['startAt'][11:16]}"
 
 
 def main(argv):
@@ -128,7 +135,7 @@ def main(argv):
     tok = token()
 
     rows = []  # (start datetime, line)
-    sel = selections(tok)
+    sel, skipped = filters(tok)
     if sel:
         body = {"from": start.isoformat(), "to": end.isoformat(), "selections": sel}
         for s in call("/api/timetable", tok, body):
@@ -137,7 +144,8 @@ def main(argv):
             b = datetime.fromisoformat(s["finishAt"]).replace(tzinfo=TZ)
             extra = "; ".join(x for x in (", ".join(s["groups"]), ", ".join(s["lecturers"])) if x)
             line = f"{a:%H:%M}-{b:%H:%M}  {s['type']:<4} {s['subject']}  @ {s['room'] or '?'}"
-            rows.append((a, line + (f"  ({extra})" if extra else "")))
+            line += f"  ({extra})" if extra else ""
+            rows.append((a, line + ("  [not attending]" if skip_key(s) in skipped else "")))
 
     for e in call("/user/events", tok):
         a = datetime.fromisoformat(e["startAt"]).astimezone(TZ)

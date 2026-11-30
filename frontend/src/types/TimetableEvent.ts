@@ -34,4 +34,7 @@ export type TimetableEvent = {
   /** Manual classes only: the weekly slot and the original date of this occurrence. */
   slotId?: number | null;
   occurrenceDate?: string | null;
+  /** The weekly slot this class belongs to, and whether the student marked it as not attended. */
+  skipKey: string;
+  skipped: boolean;
 };

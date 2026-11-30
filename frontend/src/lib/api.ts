@@ -92,7 +92,8 @@ export function registerWithEmail(
  * previously held the per-class group filter of the old BV20-only timetable, and a reader that
  * does not check `v` would hand that back as a list of selections.
  */
-export type StoredSelections = {v: 2; selections: WiseSelection[]};
+/** `skipped` holds skipKey()s of weekly slots the student does not attend. */
+export type StoredSelections = {v: 2; selections: WiseSelection[]; skipped?: string[]};
 
 export function getStoredSelections(
   token: string,
@@ -103,8 +104,9 @@ export function getStoredSelections(
 export function saveStoredSelections(
   token: string,
   selections: WiseSelection[],
+  skipped: string[],
 ): Promise<void> {
-  const payload: StoredSelections = {v: 2, selections};
+  const payload: StoredSelections = {v: 2, selections, skipped};
   return apiClient('/user/filters', {
     method: 'PUT',
     headers: authHeaders(token, true),

@@ -5,6 +5,7 @@ import {ApiError, getManualFaculties, getStoredSelections, saveStoredSelections}
 import {
   fetchPublishedAt,
   fetchTimetable,
+  skipKey,
   type WiseSelection,
   type TimetableSession,
 } from '@/lib/wiseApi';
@@ -13,6 +14,7 @@ import type {TimetableEventType} from '@/types/TimetableEventType';
 import {academicWeekStart, getAcademicWeekNumber} from '@/utils/academicCalendar';
 
 const STORAGE_KEY = 'wiserSelectionsV1';
+const SKIPPED_KEY = 'wiserSkippedV1';
 
 /**
  * Wise writes execution types as free text the school chooses — FERI uses 28 of them, not just
@@ -59,7 +61,7 @@ function parseLjubljana(raw: string): Date {
   return new Date(utcMs - minutes * 60_000);
 }
 
-function toEvent(s: TimetableSession): TimetableEvent {
+function toEvent(s: TimetableSession): Omit<TimetableEvent, 'skipped'> {
   return {
     id: s.id,
     classId: s.subjectKey,
@@ -80,6 +82,7 @@ function toEvent(s: TimetableSession): TimetableEvent {
     status: s.status,
     slotId: s.slotId,
     occurrenceDate: s.occurrenceDate,
+    skipKey: skipKey(s),
   };
 }
 
@@ -165,7 +168,18 @@ export function useWiseSchedule({
     },
   );
 
-  const [events, setEvents] = useState<TimetableEvent[]>([]);
+  const [skipped, setSkippedLocal] = useLocalStorageState<string[]>(SKIPPED_KEY, [], {
+    deserialize: (s) => {
+      try {
+        const parsed = JSON.parse(s);
+        return Array.isArray(parsed) ? (parsed as string[]) : [];
+      } catch {
+        return [];
+      }
+    },
+  });
+
+  const [loadedEvents, setEvents] = useState<Omit<TimetableEvent, 'skipped'>[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -176,6 +190,8 @@ export function useWiseSchedule({
   // fight its own result. A ref keeps the effect keyed on the session alone.
   const selectionsRef = useRef(selections);
   selectionsRef.current = selections;
+  const skippedRef = useRef(skipped);
+  skippedRef.current = skipped;
 
   // Selections live in the existing GroupFilters column, tagged with a version so the old
   // per-class filter payload is still recognisable and simply ignored.
@@ -185,11 +201,13 @@ export function useWiseSchedule({
     let cancelled = false;
     (async () => {
       let serverList: WiseSelection[] = [];
+      let serverSkipped: string[] | null = null;
       try {
         const data = await getStoredSelections(token);
         const parsed = data.groupFilters ? JSON.parse(data.groupFilters) : null;
         if (parsed?.v === 2 && Array.isArray(parsed.selections)) {
           serverList = parsed.selections as WiseSelection[];
+          if (Array.isArray(parsed.skipped)) serverSkipped = parsed.skipped as string[];
         }
       } catch (e) {
         // A 401 means this token is finished — past its thirty days, or signed with a key this
@@ -211,12 +229,18 @@ export function useWiseSchedule({
         editedHere.current,
       );
       setSelectionsLocal(merged);
+      // Same rule as mergeSelections, without a per-item union: an edit here leads, else the account.
+      const mergedSkipped = editedHere.current ? skippedRef.current : serverSkipped ?? skippedRef.current;
+      setSkippedLocal(mergedSkipped);
 
       // Push back whenever the device knew something the account did not. This is the step that
       // was missing altogether, and without it subjects picked before signing in never reached
       // the account — they stayed on one phone until its storage was cleared.
-      if (fingerprint(merged) !== fingerprint(serverList)) {
-        saveStoredSelections(token, merged).catch(() => {
+      if (
+        fingerprint(merged) !== fingerprint(serverList) ||
+        JSON.stringify(mergedSkipped) !== JSON.stringify(serverSkipped)
+      ) {
+        saveStoredSelections(token, merged, mergedSkipped).catch(() => {
           // Already on the device; a failed sync must not lose it.
         });
       }
@@ -225,25 +249,38 @@ export function useWiseSchedule({
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, token, endSession, setSelectionsLocal]);
+  }, [isAuthenticated, token, endSession, setSelectionsLocal, setSkippedLocal]);
 
   const persist = useCallback(
-    (next: WiseSelection[]) => {
+    (next: WiseSelection[], nextSkipped: string[] = skipped) => {
       editedHere.current = true;
       setSelectionsLocal(next);
+      setSkippedLocal(nextSkipped);
       // Writes are no longer held back until the account's list has arrived. That gate dropped
       // the first picks made after signing in whenever the student reached the builder before
       // the response did — and the builder opens itself the moment the timetable is empty,
       // which makes that the common case, not the rare one. Writing straight away is safe
       // because the merge above unions rather than replaces.
       if (isAuthenticated && token) {
-        saveStoredSelections(token, next).catch(() => {
+        saveStoredSelections(token, next, nextSkipped).catch(() => {
           // Local copy already updated; a failed sync must not lose the edit.
         });
       }
     },
-    [isAuthenticated, token, setSelectionsLocal],
+    [isAuthenticated, token, setSelectionsLocal, setSkippedLocal, skipped],
   );
+
+  /** Marks a weekly slot as not attended, or attended again. */
+  const toggleSkipped = useCallback(
+    (key: string) =>
+      persist(selections, skipped.includes(key) ? skipped.filter((k) => k !== key) : [...skipped, key]),
+    [selections, skipped, persist],
+  );
+
+  const events = useMemo(() => {
+    const set = new Set(skipped);
+    return loadedEvents.map((e) => ({...e, skipped: set.has(e.skipKey)}));
+  }, [loadedEvents, skipped]);
 
   const addSelection = useCallback(
     (selection: WiseSelection) => {
@@ -365,6 +402,7 @@ export function useWiseSchedule({
     addSelection,
     removeSelection,
     updatePicks,
+    toggleSkipped,
     events,
     loading,
     error,
