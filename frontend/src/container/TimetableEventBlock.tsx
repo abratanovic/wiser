@@ -27,7 +27,7 @@ export function TimetableEventBlock({
   return (
     <div
       key={ev.id}
-      className={`absolute rounded-md p-1 font-inter cursor-pointer ${status === "cancelled" ? "opacity-45" : ""}`}
+      className={`absolute rounded-md p-1 font-inter cursor-pointer ${status === "cancelled" ? "opacity-45" : ev.skipped ? "opacity-40 grayscale" : ""}`}
       style={{
         top: ev.__top,
         height: ev.__height,
@@ -36,7 +36,7 @@ export function TimetableEventBlock({
       }}
       title={`${ljTimeFmt.format(ev.startAt)}–${ljTimeFmt.format(ev.finishAt)}${
         showSource ? ` · ${ev.source.name}` : ""
-      }${status ? ` · ${t.details[status]}` : ""}`}
+      }${status ? ` · ${t.details[status]}` : ""}${ev.skipped ? ` · ${t.details.notAttending}` : ""}`}
       onClick={() => onClick?.(ev)}
     >
       <div

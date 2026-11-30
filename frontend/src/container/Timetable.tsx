@@ -1,3 +1,4 @@
+import {Eye, EyeOff} from 'lucide-react';
 import {useEffect, useState, useMemo} from 'react';
 import {TimetableHeader} from './TimetableHeader.tsx';
 import {TimeAxis} from './TimeAxis.tsx';
@@ -50,6 +51,7 @@ export function Timetable({headerTitle}: {headerTitle?: string}) {
     addSelection,
     removeSelection,
     updatePicks,
+    toggleSkipped,
     events: loadedEvents,
     loading,
     error,
@@ -351,6 +353,18 @@ export function Timetable({headerTitle}: {headerTitle?: string}) {
             open={!!selectedEvent}
             event={selectedEvent ?? undefined}
             onClose={() => setSelectedEvent(null)}>
+            {selectedEvent && (
+              <button
+                type="button"
+                className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+                onClick={() => {
+                  toggleSkipped(selectedEvent.skipKey);
+                  setSelectedEvent(null);
+                }}>
+                {selectedEvent.skipped ? <Eye size={15} /> : <EyeOff size={15} />}
+                {selectedEvent.skipped ? t.details.unskip : t.details.skip}
+              </button>
+            )}
             {isAuthenticated && selectedEvent?.slotId != null && selectedEvent.occurrenceDate && (
               <OccurrenceActions
                 key={selectedEvent.id}

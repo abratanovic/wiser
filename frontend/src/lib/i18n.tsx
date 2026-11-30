@@ -79,6 +79,9 @@ type Dict = {
     faculty: string;
     cancelled: string;
     moved: string;
+    notAttending: string;
+    skip: string;
+    unskip: string;
   };
   types: Record<TimetableEventType, string>;
   manual: typeof slManual;
@@ -260,6 +263,9 @@ const dicts: Record<Locale, Dict> = {
       faculty: "Faculty",
       cancelled: "cancelled",
       moved: "moved",
+      notAttending: "not attending",
+      skip: "I don't attend this (every week)",
+      unskip: "I attend this again",
     },
     types: {
       Lecture: "Lecture",
@@ -436,6 +442,9 @@ const dicts: Record<Locale, Dict> = {
       faculty: "Fakulteta",
       cancelled: "odpovedano",
       moved: "prestavljeno",
+      notAttending: "ne obiskujem",
+      skip: "Tega ne obiskujem (vsak teden)",
+      unskip: "To spet obiskujem",
     },
     types: {
       Lecture: "Predavanje",
